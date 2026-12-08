@@ -1450,6 +1450,56 @@ TEST(TypesTest, StringTest) {
     ASSERT_EQ(es2, "ExternalString");
 }
 
+// Strings must encode their length token in the requested byte order, like every other type
+TEST(TypesTest, StringSerializeHonorsEndianness) {
+    const Fw::String str("abc");
+    const FwSizeStoreType length = static_cast<FwSizeStoreType>(str.length());
+
+    for (const Fw::Endianness mode : {Fw::Endianness::BIG, Fw::Endianness::LITTLE}) {
+        // Expected encoding: the length as a size token in the requested order, then the characters
+        U8 expectedStore[sizeof(FwSizeStoreType) + 3];
+        Fw::ExternalSerializeBuffer expected(expectedStore, sizeof expectedStore);
+        ASSERT_EQ(Fw::FW_SERIALIZE_OK, expected.serializeFrom(length, mode));
+        ASSERT_EQ(Fw::FW_SERIALIZE_OK, expected.serializeFrom(reinterpret_cast<const U8*>(str.toChar()), str.length(),
+                                                              Fw::Serialization::OMIT_LENGTH));
+
+        // Full-length string serialization
+        U8 actualStore[sizeof expectedStore];
+        Fw::ExternalSerializeBuffer actual(actualStore, sizeof actualStore);
+        ASSERT_EQ(Fw::FW_SERIALIZE_OK, actual.serializeFrom(str, mode));
+        ASSERT_EQ(expected.getSize(), actual.getSize());
+        ASSERT_EQ(0, ::memcmp(expectedStore, actualStore, static_cast<size_t>(expected.getSize())));
+
+        // Round trip through deserialization in the same order
+        Fw::String out;
+        ASSERT_EQ(Fw::FW_SERIALIZE_OK, actual.deserializeTo(out, mode));
+        ASSERT_EQ(str, out);
+
+        // Truncating serialization used for bounded string members
+        Fw::ExternalSerializeBuffer truncated(actualStore, sizeof actualStore);
+        ASSERT_EQ(Fw::FW_SERIALIZE_OK, str.serializeTo(truncated, str.length(), mode));
+        ASSERT_EQ(expected.getSize(), truncated.getSize());
+        ASSERT_EQ(0, ::memcmp(expectedStore, actualStore, static_cast<size_t>(expected.getSize())));
+    }
+}
+
+// A string written in one byte order must not be silently read back in the other
+TEST(TypesTest, StringDeserializeHonorsEndianness) {
+    const Fw::String str("abc");
+    U8 store[sizeof(FwSizeStoreType) + 3];
+
+    // Little-endian length token written by hand, as a little-endian producer would
+    Fw::ExternalSerializeBuffer buffer(store, sizeof store);
+    ASSERT_EQ(Fw::FW_SERIALIZE_OK,
+              buffer.serializeFrom(static_cast<FwSizeStoreType>(str.length()), Fw::Endianness::LITTLE));
+    ASSERT_EQ(Fw::FW_SERIALIZE_OK, buffer.serializeFrom(reinterpret_cast<const U8*>(str.toChar()), str.length(),
+                                                        Fw::Serialization::OMIT_LENGTH));
+
+    Fw::String out;
+    ASSERT_EQ(Fw::FW_SERIALIZE_OK, buffer.deserializeTo(out, Fw::Endianness::LITTLE));
+    ASSERT_EQ(str, out);
+}
+
 TEST(TypesTest, ObjectNameTest) {
     Fw::ObjectName str;
     str = "foo";

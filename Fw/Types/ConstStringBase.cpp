@@ -79,13 +79,15 @@ bool ConstStringBase::operator!=(const CHAR* other) const {
 }
 
 SerializeStatus ConstStringBase::serializeTo(SerialBufferBase& buffer, Fw::Endianness mode) const {
-    return buffer.serializeFrom(reinterpret_cast<const U8*>(this->toChar()), this->length());
+    // Encode the length token in the requested byte order, as every other serializable type does
+    return buffer.serializeFrom(reinterpret_cast<const U8*>(this->toChar()), this->length(),
+                                Serialization::INCLUDE_LENGTH, mode);
 }
 
 SerializeStatus ConstStringBase::serializeTo(SerialBufferBase& buffer, SizeType maxLength, Fw::Endianness mode) const {
     const FwSizeType len = std::min(maxLength, this->length());
     // Serialize length and then bytes
-    return buffer.serializeFrom(reinterpret_cast<const U8*>(this->toChar()), len, Serialization::INCLUDE_LENGTH);
+    return buffer.serializeFrom(reinterpret_cast<const U8*>(this->toChar()), len, Serialization::INCLUDE_LENGTH, mode);
 }
 
 SerializeStatus ConstStringBase::deserializeFrom(SerialBufferBase& buffer, Fw::Endianness mode) {
